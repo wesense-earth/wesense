@@ -1155,6 +1155,8 @@ services:
       - ${DATA_DIR:-./data}/ingester-wesense/keys:/app/local-keys/wesense:ro
       - ${DATA_DIR:-./data}/ingester-meshtastic/keys:/app/local-keys/meshtastic:ro
       - ${DATA_DIR:-./data}/ingester-meshtastic-downlink/keys:/app/local-keys/meshtastic-downlink:ro
+      - ${DATA_DIR:-./data}/ingester-govaq-nz/keys:/app/local-keys/govaq-nz:ro
+      - ${DATA_DIR:-./data}/ingester-govaq-au/keys:/app/local-keys/govaq-au:ro
       - ${DATA_DIR:-./data}/certs:/app/certs:ro
     environment:
       - PUID=${PUID:-1000}

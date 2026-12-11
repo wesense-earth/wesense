@@ -791,10 +791,14 @@ services:
       - LOCAL_MQTT_PORT=${MQTT_PORT:-1883}
       # Options
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      # OrbitDB (host-network, reached via host-gateway)
+      - ORBITDB_URL=${ORBITDB_URL:-http://wesense-orbitdb:5200}
       # Internal TLS
       - TLS_ENABLED=${TLS_ENABLED:-false}
       - TLS_CA_CERTFILE=/app/certs/ca.pem
       - TZ=${TZ:-Pacific/Auckland}
+    extra_hosts:
+      - "wesense-orbitdb:host-gateway"
     restart: always
     networks:
       - wesense-net
@@ -847,10 +851,14 @@ services:
       - GOVAQ_POLL_INTERVAL=${GOVAQ_POLL_INTERVAL:-600}
       # Logging
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      # OrbitDB (host-network, reached via host-gateway)
+      - ORBITDB_URL=${ORBITDB_URL:-http://wesense-orbitdb:5200}
       # Internal TLS
       - TLS_ENABLED=${TLS_ENABLED:-false}
       - TLS_CA_CERTFILE=/app/certs/ca.pem
       - TZ=${TZ:-Pacific/Auckland}
+    extra_hosts:
+      - "wesense-orbitdb:host-gateway"
     restart: always
     networks:
       - wesense-net

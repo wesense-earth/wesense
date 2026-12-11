@@ -56,23 +56,8 @@ if [ -n "$MQTT_USER" ] && [ -n "$MQTT_PASSWORD" ]; then
     export EMQX_AUTHENTICATION__1__BOOTSTRAP_FILE="$BOOTSTRAP_FILE"
     export EMQX_AUTHENTICATION__1__BOOTSTRAP_TYPE="hash"
 
-    # Background cleanup: wait for EMQX to become healthy, then remove the CSV
-    # so plaintext credentials don't persist on disk. The subshell survives
-    # the exec below as an orphan process reparented to PID 1.
-    (
-        attempts=0
-        max_attempts=60
-        while [ $attempts -lt $max_attempts ]; do
-            sleep 5
-            if /opt/emqx/bin/emqx ctl status >/dev/null 2>&1; then
-                rm -f "$BOOTSTRAP_FILE"
-                echo "init-auth: bootstrap CSV removed (credentials loaded into Mnesia)"
-                exit 0
-            fi
-            attempts=$((attempts + 1))
-        done
-        echo "init-auth: WARNING — timed out waiting for EMQX, bootstrap CSV not cleaned up"
-    ) &
+    # Leave the CSV in place: EMQX can report healthy before it has read it, and
+    # deleting it then leaves an empty user database (it holds only a salted hash).
 else
     echo "init-auth: MQTT_USER/MQTT_PASSWORD not set — anonymous access (no authentication)"
 fi

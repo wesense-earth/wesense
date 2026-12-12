@@ -1097,7 +1097,7 @@ services:
       - LIBP2P_PORT=${PORT_ORBITDB_P2P:-4002}
       - DATA_DIR=/app/data
       - ANNOUNCE_ADDRESS=${ANNOUNCE_ADDRESS:-}
-      - ORBITDB_BOOTSTRAP_PEERS=${ORBITDB_BOOTSTRAP_PEERS:-bootstrap.wesense.earth}
+      - ORBITDB_BOOTSTRAP_PEERS=${ORBITDB_BOOTSTRAP_PEERS-bootstrap.wesense.earth}
       # Node.js heap cap. Forces v8 to GC earlier instead of letting RSS drift.
       # Tunable per-host: low for resource-constrained nodes (256), higher for hubs (1024+).
       # Container limit (ORBITDB_MEM_LIMIT) should sit above this to leave room for

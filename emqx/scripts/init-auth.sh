@@ -50,12 +50,22 @@ sync_passwords() {
     fi
 
     json() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+    login() {
+        printf '{"username":"admin","password":"%s"}' "$(json "$dash")" |
+            curl -sf -X POST "$api/api/v5/login" -H 'content-type: application/json' --data-binary @- |
+            sed -n 's/.*"token":"\([^"]*\)".*/\1/p'
+    }
     i=0
     while :; do
-        setpriv --reuid="$PUID" --regid="$PGID" --clear-groups /opt/emqx/bin/emqx ctl admins passwd admin "$dash" >/dev/null 2>&1
-        token=$(printf '{"username":"admin","password":"%s"}' "$(json "$dash")" |
-            curl -sf -X POST "$api/api/v5/login" -H 'content-type: application/json' --data-binary @- |
-            sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+        token=$(login) || token=""
+        if [ -z "$token" ]; then
+            # The dashboard password in .env has changed. emqx ctl only takes it as
+            # an argument (visible inside this container, which already has it in
+            # its environment), so this runs only when the login fails.
+            setpriv --reuid="$PUID" --regid="$PGID" --clear-groups \
+                /opt/emqx/bin/emqx ctl admins passwd admin "$dash" >/dev/null 2>&1 || :
+            token=$(login) || token=""
+        fi
         # Fails until the bootstrap file has been imported, so retry
         if [ -n "$token" ] && printf '{"password":"%s"}' "$(json "$MQTT_PASSWORD")" |
             curl -sf -o /dev/null -X PUT "$api/api/v5/authentication/password_based%3Abuilt_in_database/users/$MQTT_USER" \

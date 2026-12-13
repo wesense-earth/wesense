@@ -789,6 +789,8 @@ services:
       # MQTT output for decoded messages
       - LOCAL_MQTT_BROKER=${MQTT_HOST:-emqx}
       - LOCAL_MQTT_PORT=${MQTT_PORT:-1883}
+      - MQTT_USERNAME=${MQTT_USER}
+      - MQTT_PASSWORD=${MQTT_PASSWORD}
       # Options
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
       # OrbitDB (host-network, reached via host-gateway)

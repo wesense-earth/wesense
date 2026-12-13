@@ -13,17 +13,21 @@
 set -e
 
 MIGRATIONS_DIR="/migrations"
-CH_CLIENT="clickhouse-client"
+# On first start the image runs a temporary server for its setup scripts, before the
+# wesense database is complete; it listens on loopback only. Connecting to the
+# container's own address therefore waits for the real server.
+CH_CLIENT="clickhouse-client --host $(hostname -i | cut -d' ' -f1)"
 
 # ── Wait for ClickHouse to accept queries ───────────────────────
 echo "migrate.sh: Waiting for ClickHouse..."
-for i in $(seq 1 60); do
+# First-time setup on slow hardware can take minutes.
+for i in $(seq 1 300); do
     if $CH_CLIENT --query "SELECT 1" > /dev/null 2>&1; then
         echo "migrate.sh: ClickHouse is ready"
         break
     fi
-    if [ "$i" -eq 60 ]; then
-        echo "migrate.sh: ERROR — ClickHouse not ready after 120s, aborting" >&2
+    if [ "$i" -eq 300 ]; then
+        echo "migrate.sh: ERROR — ClickHouse not ready after 10 minutes, no migrations applied; restart the clickhouse container" >&2
         exit 1
     fi
     sleep 2

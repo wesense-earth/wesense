@@ -29,6 +29,49 @@ chown -R "$PUID:$PGID" /opt/emqx/data /opt/emqx/log 2>/dev/null || true
 # files land somewhere PUID:PGID owns, regardless of /etc/passwd.
 export HOME=/opt/emqx
 
+# --- Make passwords in .env take effect on an existing install ---
+# Runs in the background after EMQX starts. EMQX only applies the dashboard
+# password and the bootstrap user when it first creates them.
+sync_passwords() {
+    api="http://127.0.0.1:18083"
+    dash="${EMQX_DASHBOARD__DEFAULT_PASSWORD:-}"
+    i=0
+    until curl -sf -o /dev/null "$api/status"; do
+        i=$((i + 1))
+        if [ "$i" -ge 150 ]; then
+            echo "init-auth: ERROR — EMQX API not up after 5 minutes; passwords from .env not re-applied" >&2
+            return 1
+        fi
+        sleep 2
+    done
+    if [ -z "$dash" ] || [ "$dash" = "public" ]; then
+        echo "init-auth: ERROR — set EMQX_DASHBOARD_PASSWORD in .env; a changed MQTT password cannot be applied without it" >&2
+        return 1
+    fi
+
+    json() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+    i=0
+    while :; do
+        setpriv --reuid="$PUID" --regid="$PGID" --clear-groups /opt/emqx/bin/emqx ctl admins passwd admin "$dash" >/dev/null 2>&1
+        token=$(printf '{"username":"admin","password":"%s"}' "$(json "$dash")" |
+            curl -sf -X POST "$api/api/v5/login" -H 'content-type: application/json' --data-binary @- |
+            sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+        # Fails until the bootstrap file has been imported, so retry
+        if [ -n "$token" ] && printf '{"password":"%s"}' "$(json "$MQTT_PASSWORD")" |
+            curl -sf -o /dev/null -X PUT "$api/api/v5/authentication/password_based%3Abuilt_in_database/users/$MQTT_USER" \
+                -H "authorization: Bearer $token" -H 'content-type: application/json' --data-binary @-; then
+            echo "init-auth: dashboard and MQTT passwords match .env"
+            return 0
+        fi
+        i=$((i + 1))
+        if [ "$i" -ge 30 ]; then
+            echo "init-auth: ERROR — could not apply the passwords from .env (does EMQX_DASHBOARD_PASSWORD meet EMQX's rules: 8+ characters, letters and numbers?)" >&2
+            return 1
+        fi
+        sleep 2
+    done
+}
+
 # --- MQTT authentication (opt-in) ---
 if [ -n "$MQTT_USER" ] && [ -n "$MQTT_PASSWORD" ]; then
     echo "init-auth: MQTT_USER and MQTT_PASSWORD are set — enabling authentication"
@@ -58,6 +101,10 @@ if [ -n "$MQTT_USER" ] && [ -n "$MQTT_PASSWORD" ]; then
 
     # Leave the CSV in place: EMQX can report healthy before it has read it, and
     # deleting it then leaves an empty user database (it holds only a salted hash).
+
+    # The bootstrap file only creates users that don't exist yet, so a password
+    # changed in .env would be ignored. Re-apply it once EMQX is up.
+    sync_passwords &
 else
     echo "init-auth: MQTT_USER/MQTT_PASSWORD not set — anonymous access (no authentication)"
 fi

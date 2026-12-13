@@ -9,6 +9,11 @@ updates:
     groups:
       minor-and-patch:
         update-types: ["minor", "patch"]
+    ignore:
+      # EMQX 6 changed its licence in a way that affects redistribution, so a
+      # major upgrade is a deliberate decision, not a weekly bump.
+      - dependency-name: "emqx/emqx"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "docker"
     directory: "/zenoh-api"
     schedule:

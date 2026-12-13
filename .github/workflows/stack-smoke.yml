@@ -108,6 +108,16 @@ jobs:
           done
           exit $fail
 
+      - name: Every database migration was applied
+        run: |
+          want=$(ls clickhouse/migrations/*.sql | wc -l)
+          for i in $(seq 1 30); do
+            got=$(docker exec wesense-clickhouse clickhouse-client -q "SELECT count(DISTINCT version) FROM wesense.schema_migrations")
+            [ "$got" = "$want" ] && { echo "$got of $want migrations applied"; exit 0; }
+            sleep 2
+          done
+          echo "Only $got of $want migrations applied"; docker logs wesense-clickhouse 2>&1 | grep -E "migrate|Code:" | head -20; exit 1
+
       - name: Map responds
         run: curl -fsS --retry 10 --retry-delay 3 --retry-connrefused -o /dev/null -w "respiro HTTP %{http_code}\n" http://localhost:3001/
 

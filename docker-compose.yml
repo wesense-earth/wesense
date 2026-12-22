@@ -984,6 +984,8 @@ services:
       - ARCHIVE_REPLICATOR_URL=${ARCHIVE_REPLICATOR_URL:-http://archive-replicator:4400}
       # Live Transport API (optional — enables /api/stats/zenoh-bridge endpoint)
       - LIVE_TRANSPORT_URL=${LIVE_TRANSPORT_URL:-http://live-transport:5300}
+      # Where the menu's Flasher link goes
+      - FLASHER_URL=${FLASHER_URL:-https://wesense.earth/flasher/}
       # Container resource stats (optional — requires Docker socket mount below)
       - DOCKER_STATS_ENABLED=${DOCKER_STATS_ENABLED:-false}
       - DOCKER_STATS_CONTAINER_PREFIX=${DOCKER_STATS_CONTAINER_PREFIX:-wesense}

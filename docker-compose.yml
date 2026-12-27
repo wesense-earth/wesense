@@ -121,6 +121,8 @@ services:
   emqx:
     image: emqx/emqx:5.8.9
     container_name: wesense-emqx
+    labels:
+      wesense.files: "cea311d86e1f"
     profiles: ["hub", "guardian"]
     user: "0:0"
     depends_on:
@@ -179,6 +181,8 @@ services:
   claims:
     image: python:3.13-slim
     container_name: wesense-claims
+    labels:
+      wesense.files: "c7c7a7e4ce7a"
     profiles: ["guardian"]
     depends_on:
       config-check:
@@ -222,6 +226,8 @@ services:
   certbot:
     image: certbot/dns-cloudflare:latest
     container_name: wesense-certbot
+    labels:
+      wesense.files: "f2e4784c2a02"
     profiles: ["tls"]
     entrypoint: /scripts/certbot-entrypoint.sh
     volumes:
@@ -363,6 +369,8 @@ services:
   clickhouse:
     image: clickhouse/clickhouse-server:24
     container_name: wesense-clickhouse
+    labels:
+      wesense.files: "e0063a96c4fa"
     profiles: ["guardian"]
     depends_on:
       config-check:
@@ -418,6 +426,8 @@ services:
   zenohd:
     image: eclipse/zenoh:1.10.2
     container_name: wesense-zenohd
+    labels:
+      wesense.files: "09e6156f81c1"
     profiles: ["guardian"]
     depends_on:
       config-check:
@@ -669,6 +679,8 @@ services:
   ingester-meshtastic-downlink:
     image: ${INGESTER_MESHTASTIC_IMAGE:-ghcr.io/wesense-earth/wesense-ingester-meshtastic:${IMAGE_TAG:-latest}}
     container_name: wesense-ingester-meshtastic-downlink
+    labels:
+      wesense.files: "453588e13ebf"
     profiles: ["meshtastic-downlink"]
     depends_on:
       config-check:
@@ -897,6 +909,8 @@ services:
   ingester-govaq-nz:
     image: ${INGESTER_GOVAQ_NZ_IMAGE:-ghcr.io/wesense-earth/wesense-ingester-govaq-nz:${IMAGE_TAG:-latest}}
     container_name: wesense-ingester-govaq-nz
+    labels:
+      wesense.files: "bb7e5e640074"
     profiles: ["govaq-nz"]
     depends_on:
       config-check:
@@ -957,6 +971,8 @@ services:
   ingester-govaq-au:
     image: ${INGESTER_GOVAQ_AU_IMAGE:-ghcr.io/wesense-earth/wesense-ingester-govaq-au:${IMAGE_TAG:-latest}}
     container_name: wesense-ingester-govaq-au
+    labels:
+      wesense.files: "b71ea3b1de10"
     profiles: ["govaq-au"]
     depends_on:
       config-check:

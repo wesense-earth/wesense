@@ -70,6 +70,11 @@ sync_passwords() {
         if [ -n "$token" ] && printf '{"password":"%s"}' "$(json "$MQTT_PASSWORD")" |
             curl -sf -o /dev/null -X PUT "$api/api/v5/authentication/password_based%3Abuilt_in_database/users/$MQTT_USER" \
                 -H "authorization: Bearer $token" -H 'content-type: application/json' --data-binary @-; then
+            # A public login turned off in .env stays in the database until removed.
+            if [ "${MQTT_PUBLIC_SENSORS:-false}" != "true" ]; then
+                curl -s -o /dev/null -X DELETE "$api/api/v5/authentication/password_based%3Abuilt_in_database/users/public-sensor" \
+                    -H "authorization: Bearer $token"
+            fi
             echo "init-auth: dashboard and MQTT passwords match .env"
             return 0
         fi
@@ -97,6 +102,11 @@ if [ -n "$MQTT_USER" ] && [ -n "$MQTT_PASSWORD" ]; then
     PASS_HASH=$(printf '%s%s' "$MQTT_PASSWORD" "$SALT" | sha256sum | cut -d' ' -f1)
     printf 'user_id,password_hash,salt,is_superuser\n%s,%s,%s,true\n' \
         "$MQTT_USER" "$PASS_HASH" "$SALT" > "$BOOTSTRAP_FILE"
+    # Published on purpose: acl.conf lets it send readings and nothing else.
+    if [ "${MQTT_PUBLIC_SENSORS:-false}" = "true" ]; then
+        PUBLIC_HASH=$(printf '%s%s' "wesense-public" "$SALT" | sha256sum | cut -d' ' -f1)
+        printf 'public-sensor,%s,%s,false\n' "$PUBLIC_HASH" "$SALT" >> "$BOOTSTRAP_FILE"
+    fi
     chown "$PUID:$PGID" "$BOOTSTRAP_FILE"
     chmod 600 "$BOOTSTRAP_FILE"
 

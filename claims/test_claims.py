@@ -88,8 +88,40 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.c.boards(key), [MAC])
         self.assertEqual(self.c.boards(OTHER), [])
 
+    def test_a_board_announces_itself_where_only_its_owner_can_read(self):
+        self.c.authenticate(self.user, self.password)
+        oid = claims.owner_id(KEY)
+        mine = f"wesense/own/{oid}/{MAC}"
+        self.assertEqual(self.c.authorise(self.user, "publish", mine), "allow")
+        self.assertEqual(self.c.authorise(self.user, "publish", f"wesense/own/{oid}/{MAC2}"), "deny")
+        self.assertEqual(self.c.authorise(self.user, "publish", f"wesense/own/{claims.owner_id(OTHER)}/{MAC}"), "deny")
+        self.assertEqual(self.c.authorise(owner(KEY)[0], "subscribe", f"wesense/own/{oid}/+"), "allow")
+        for name, action, topic in ((owner(OTHER)[0], "subscribe", f"wesense/own/{oid}/+"),
+                                    (owner(KEY)[0], "subscribe", "wesense/own/+/+"),
+                                    (owner(KEY)[0], "publish", mine), (self.user, "subscribe", mine)):
+            self.assertEqual(self.c.authorise(name, action, topic), "deny", topic)
+
+    def test_the_public_login_sends_readings_and_nothing_else(self):
+        self.assertEqual(self.c.authorise("public-sensor", "publish", TOPIC), "allow")
+        for action, topic in (("publish", TOPIC + "/command/system/restart"), ("publish", "wesense/own/x/y"),
+                              ("publish", "other/topic"), ("subscribe", TOPIC)):
+            self.assertEqual(self.c.authorise("public-sensor", action, topic), "deny", topic)
+
+    def test_an_owner_webhook_takes_readings_from_their_boards_only(self):
+        oid, hook, other = claims.owner_id(KEY), "h" * 64, "i" * 64
+        self.assertFalse(self.c.webhook(oid, "short", MAC))
+        self.assertTrue(self.c.webhook(oid, hook, MAC))       # first use sets the password and claims
+        self.assertTrue(self.c.webhook(oid, hook, MAC))
+        self.assertFalse(self.c.webhook(oid, other, MAC))     # the password is now set
+        self.assertFalse(self.c.webhook(claims.owner_id(OTHER), other, MAC))   # someone else's board
+        self.assertEqual(self.c.authenticate(self.user, self.password), "allow")   # same owner, over WiFi too
+        self.assertEqual(self.c.authenticate(self.user, "y" * 64), "deny")
+        self.on_map.add(MAC2)
+        self.assertFalse(self.c.webhook(oid, hook, MAC2))     # on the map: needs approval
+        self.c.approve(MAC2)
+        self.assertTrue(self.c.webhook(oid, hook, MAC2))
+
     def test_the_public_login_cannot_speak_for_a_claimed_board(self):
-        self.assertEqual(self.c.authorise("public-sensor", "publish", TOPIC), "ignore")
         self.c.authenticate(self.user, self.password)
         self.c.authorise(self.user, "publish", TOPIC)
         self.assertEqual(self.c.authorise("public-sensor", "publish", TOPIC), "deny")

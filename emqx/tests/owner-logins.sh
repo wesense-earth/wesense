@@ -76,6 +76,16 @@ check "a stranger cannot" '! grep -q stranger-command "$DIR/all"'
 check "the public login cannot speak for a claimed board" '! grep -q public-as-claimed "$DIR/all"'
 check "it can still for an unclaimed one" 'grep -q public-reading "$DIR/all"'
 
+# The board's announcement is kept, and only its owner reads it.
+client mosquitto_pub "${BOARD[@]}" -t wesense/own/$(oid $KEY)/$MAC -r -m hello-from-board
+listen "$DIR/mine" 4 "wesense/own/$(oid $KEY)/+" "${OWNER[@]}"
+listen "$DIR/theirs" 4 "wesense/own/$(oid $KEY)/+" "${STRANGER[@]}"
+wait
+check "the owner finds their board" 'grep -q hello-from-board "$DIR/mine"'
+check "a stranger does not" '! grep -q hello-from-board "$DIR/theirs"'
+subscribe_refused=$(client mosquitto_sub "${STRANGER[@]}" -V 5 -d -t "$TOPIC/status/#" -W 3 2>&1 | grep -ci 'not authorized\|denied\|135')
+check "a refused subscription is reported to the client" '[ "$subscribe_refused" -gt 0 ]'
+
 client mosquitto_pub "${OLDBOARD[@]}" -t t -m x >/dev/null 2>&1; refused=$?
 check "a board already on the map is not claimed" '[ $refused != 0 ]'
 compose exec -T claims python /app/claims.py approve $OLD
@@ -88,8 +98,10 @@ listen "$DIR/down" 15 'wesense/#' "${OPERATOR[@]}"
 sleep 4
 compose stop claims >/dev/null 2>&1
 client mosquitto_pub "${OWNER[@]}" -t $TOPIC/command/system/restart -m after-the-service-stopped >/dev/null 2>&1
+client mosquitto_pub "${PUBLIC[@]}" -t wesense/v2/wifi/nz/auk/shed_0a0b0c0d0e0f -m public-after-stop >/dev/null 2>&1
 client mosquitto_pub "${OPERATOR[@]}" -t wesense/test -m operator-still-works
 wait
+check "nor can the public login publish" '! grep -q public-after-stop "$DIR/down"'
 check "with the service stopped, an owner login can do nothing" '! grep -q after-the-service-stopped "$DIR/down"'
 check "and other logins carry on" 'grep -q operator-still-works "$DIR/down"'
 exit $fail

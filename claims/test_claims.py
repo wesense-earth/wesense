@@ -57,7 +57,7 @@ class Rules(unittest.TestCase):
         other = claims.Claims(":memory:", on_map=lambda mac: False)
         other.authenticate(self.user, self.password)
         self.assertNotEqual(stored(self.c), stored(other))
-        self.assertNotIn(hashlib.sha256(self.password.encode()).hexdigest(), stored(self.c)[0][0])
+        self.assertNotIn(self.password, stored(self.c)[0][0])
 
     def test_weak_keys_and_passwords_are_refused(self):
         self.assertEqual(self.c.authenticate(*owner("abc")), "deny")

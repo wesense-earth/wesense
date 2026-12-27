@@ -1,0 +1,94 @@
+"""Who owns which board, and what each login may do. Run: python3 -m unittest discover claims"""
+import hashlib
+import hmac
+import unittest
+
+import claims
+
+KEY, OTHER = "k" * 32, "x" * 32
+MAC, MAC2 = "b8f862d9201c", "48ca43daedf0"
+DEV = "office_1c20d962f8b8"          # the same board, as it appears in topics
+TOPIC = f"wesense/v2/wifi/nz/auk/{DEV}"
+
+
+def board(key, mac):
+    return f"own-{claims.owner_id(key)}-{mac}", hmac.new(key.encode(), f"board:{mac}".encode(), hashlib.sha256).hexdigest()
+
+
+def owner(key):
+    return f"owner-{claims.owner_id(key)}", key
+
+
+class Ids(unittest.TestCase):
+    def test_topic_names_give_the_mac_the_board_reports(self):
+        self.assertEqual(claims.topic_mac(DEV), MAC)
+        self.assertEqual(claims.topic_mac("Bedroom2_f0edda43ca48"), MAC2)
+        self.assertEqual(claims.topic_mac("Office_105b2cfeff72da90"), "90da722c5b10")   # C6: an 8-byte address
+        for bad in ("office", "office_+", "#", "office_123"):
+            self.assertIsNone(claims.topic_mac(bad))
+
+
+class Rules(unittest.TestCase):
+    def setUp(self):
+        self.on_map = set()
+        self.c = claims.Claims(":memory:", on_map=lambda mac: mac in self.on_map)
+        self.user, self.password = board(KEY, MAC)
+
+    def test_others_are_left_to_the_broker(self):
+        self.assertEqual(self.c.authenticate("mqttuser", "anything"), "ignore")
+        self.assertEqual(self.c.authorise("mqttuser", "publish", TOPIC), "ignore")
+
+    def test_the_first_password_claims_a_board_and_no_other_is_accepted(self):
+        self.assertEqual(self.c.authenticate(self.user, self.password), "allow")
+        self.assertEqual(self.c.authorise(self.user, "subscribe", TOPIC + "/command/+/+/+"), "allow")
+        self.assertEqual(self.c.authenticate(self.user, self.password), "allow")
+        self.assertEqual(self.c.authenticate(self.user, "y" * 64), "deny")
+        self.assertEqual(self.c.authenticate(board(OTHER, MAC)[0], board(OTHER, MAC)[1]), "deny")
+
+    def test_a_board_publishes_and_listens_only_as_itself(self):
+        self.c.authenticate(self.user, self.password)
+        for action, topic in (("publish", TOPIC), ("publish", TOPIC + "/status/command"),
+                              ("publish", TOPIC + "/diagnostic/scd4x/co2"), ("subscribe", TOPIC + "/command/system/+")):
+            self.assertEqual(self.c.authorise(self.user, action, topic), "allow", topic)
+        other = "wesense/v2/wifi/nz/auk/bed_f0edda43ca48"
+        for action, topic in (("publish", other), ("publish", TOPIC + "/command/system/restart"),
+                              ("publish", "homeassistant/sensor/x/config"), ("subscribe", "wesense/#"),
+                              ("subscribe", "wesense/v2/wifi/+/+/+/command/+/+"), ("subscribe", TOPIC)):
+            self.assertEqual(self.c.authorise(self.user, action, topic), "deny", topic)
+
+    def test_the_owner_commands_their_boards_and_no_others(self):
+        self.c.authenticate(self.user, self.password)
+        self.c.authorise(self.user, "publish", TOPIC)
+        name, key = owner(KEY)
+        self.assertEqual(self.c.authenticate(name, key), "allow")
+        self.assertEqual(self.c.authenticate(name, OTHER), "deny")
+        self.assertEqual(self.c.authorise(name, "publish", TOPIC + "/command/system/restart"), "allow")
+        self.assertEqual(self.c.authorise(name, "subscribe", f"wesense/v2/wifi/+/+/{DEV}/status/#"), "allow")
+        self.assertEqual(self.c.authorise(name, "publish", TOPIC), "deny")   # readings come from boards
+        self.assertEqual(self.c.authorise(owner(OTHER)[0], "publish", TOPIC + "/command/system/restart"), "deny")
+        self.assertEqual(self.c.boards(key), [MAC])
+        self.assertEqual(self.c.boards(OTHER), [])
+
+    def test_the_public_login_cannot_speak_for_a_claimed_board(self):
+        self.assertEqual(self.c.authorise("public-sensor", "publish", TOPIC), "ignore")
+        self.c.authenticate(self.user, self.password)
+        self.c.authorise(self.user, "publish", TOPIC)
+        self.assertEqual(self.c.authorise("public-sensor", "publish", TOPIC), "deny")
+
+    def test_a_board_already_on_the_map_needs_approval(self):
+        self.on_map.add(MAC)
+        self.assertEqual(self.c.authenticate(self.user, self.password), "deny")
+        self.c.approve(MAC)
+        self.assertEqual(self.c.authenticate(self.user, self.password), "allow")
+
+    def test_releasing_a_claim_lets_the_board_be_set_up_again(self):
+        self.c.authenticate(self.user, self.password)
+        self.on_map.add(MAC)
+        self.c.release(MAC)
+        self.assertEqual(self.c.authenticate(*board(OTHER, MAC)), "deny")   # it is on the map by now
+        self.c.approve(MAC)
+        self.assertEqual(self.c.authenticate(*board(OTHER, MAC)), "allow")
+
+
+if __name__ == "__main__":
+    unittest.main()

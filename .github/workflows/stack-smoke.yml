@@ -99,6 +99,16 @@ jobs:
       - uses: actions/checkout@v4
       - run: emqx/tests/public-login.sh
 
+  # ── Owner logins: boards speak only as themselves ───────────────────
+  owner-logins:
+    name: owner-logins
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover claims
+      - run: emqx/tests/owner-logins.sh
+
   # ── A station on the previous release upgrades cleanly ──────────────
   stack-upgrade:
     name: stack-upgrade

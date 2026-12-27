@@ -370,7 +370,7 @@ services:
     image: clickhouse/clickhouse-server:24
     container_name: wesense-clickhouse
     labels:
-      wesense.files: "e0063a96c4fa"
+      wesense.files: "aed40e3bbf77"
     profiles: ["guardian"]
     depends_on:
       config-check:

@@ -77,54 +77,66 @@ jobs:
       - name: Start the stack
         run: docker compose up -d
 
-      - name: Wait for every service to be healthy
-        run: |
-          deadline=$((SECONDS + 600))
-          while [ $SECONDS -lt $deadline ]; do
-            bad=""; waiting=""
-            for id in $(docker compose ps -a -q); do
-              name=$(docker inspect -f '{{.Name}}' "$id" | sed 's|^/||')
-              state=$(docker inspect -f '{{.State.Status}}' "$id")
-              health=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$id")
-              code=$(docker inspect -f '{{.State.ExitCode}}' "$id")
-              case "$state:$health" in
-                running:healthy|running:none) ;;
-                running:starting) waiting="$waiting $name";;
-                exited:*) [ "$code" = "0" ] || bad="$bad $name(exit $code)";;
-                *) bad="$bad $name($state/$health)";;
-              esac
-            done
-            [ -n "$bad" ] && { echo "Unhealthy:$bad"; exit 1; }
-            [ -z "$waiting" ] && { echo "All services healthy."; exit 0; }
-            echo "Waiting for:$waiting"; sleep 10
-          done
-          echo "Timed out waiting for:$waiting"; exit 1
+      - name: Every service is healthy, migrated and serving
+        run: .github/scripts/check-stack.sh
 
-      - name: Stay up for a minute (no restart loops)
+      - name: Show logs on failure
+        if: failure()
         run: |
-          sleep 60
-          fail=0
-          for id in $(docker compose ps -q); do
-            name=$(docker inspect -f '{{.Name}}' "$id")
-            restarts=$(docker inspect -f '{{.RestartCount}}' "$id")
-            state=$(docker inspect -f '{{.State.Status}}' "$id")
-            echo "$name state=$state restarts=$restarts"
-            if [ "$restarts" != "0" ] || [ "$state" != "running" ]; then fail=1; fi
-          done
-          exit $fail
+          docker compose ps -a
+          docker compose logs --tail=60
 
-      - name: Every database migration was applied
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
+
+  # ── A station on the previous release upgrades cleanly ──────────────
+  stack-upgrade:
+    name: stack-upgrade
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the previous release tag
+
+      - name: Go back to the previous release
         run: |
-          want=$(ls clickhouse/migrations/*.sql | wc -l)
-          for i in $(seq 1 30); do
-            got=$(docker exec wesense-clickhouse clickhouse-client -q "SELECT count(DISTINCT version) FROM wesense.schema_migrations")
-            [ "$got" = "$want" ] && { echo "$got of $want migrations applied"; exit 0; }
-            sleep 2
-          done
-          echo "Only $got of $want migrations applied"; docker logs wesense-clickhouse 2>&1 | grep -E "migrate|Code:" | head -20; exit 1
+          echo "NEW=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          old=$(git describe --tags --abbrev=0 HEAD)
+          echo "Upgrading from $old"
+          echo "OLD=$old" >> "$GITHUB_ENV"
+          git checkout -q "$old"
 
-      - name: Map responds
-        run: curl -fsS --retry 10 --retry-delay 3 --retry-connrefused -o /dev/null -w "respiro HTTP %{http_code}\n" http://localhost:3001/
+      - name: Create a CI .env
+        run: |
+          cp .env.sample .env
+          sed -i 's/=CHANGEME/=ci-only-password/' .env
+          sed -i "s/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=guardian/" .env
+          sed -i "s/^MQTT_PASSWORD=.*/MQTT_PASSWORD=ci-only-password/" .env
+          sed -i "s|^DATA_DIR=.*|DATA_DIR=$PWD/data|" .env
+          sed -i "s/^PUID=.*/PUID=$(id -u)/; s/^PGID=.*/PGID=$(id -g)/" .env
+          # Don't depend on the public bootstrap peers from CI.
+          sed -i "s/^ORBITDB_BOOTSTRAP_PEERS=.*/ORBITDB_BOOTSTRAP_PEERS=/" .env
+          mkdir -p data
+
+      - name: Start the previous release
+        run: |
+          export IMAGE_TAG="${OLD#v}"
+          docker compose pull --quiet
+          docker compose up -d
+          sleep 120
+          docker compose ps -a
+
+      # As an operator does it: the same .env and data, then pull and up.
+      - name: Upgrade
+        run: |
+          git checkout -q "$NEW"
+          docker compose pull --quiet
+          docker compose up -d
+
+      - name: Every service is healthy, migrated and serving
+        run: .github/scripts/check-stack.sh
 
       - name: Show logs on failure
         if: failure()

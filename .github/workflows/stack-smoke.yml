@@ -90,6 +90,15 @@ jobs:
         if: always()
         run: docker compose down -v
 
+  # ── The published sensor login can only send readings ───────────────
+  public-login:
+    name: public-login
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: emqx/tests/public-login.sh
+
   # ── A station on the previous release upgrades cleanly ──────────────
   stack-upgrade:
     name: stack-upgrade

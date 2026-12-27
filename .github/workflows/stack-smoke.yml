@@ -36,6 +36,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: The compose file names the newest migration
+        run: |
+          latest=$(ls clickhouse/migrations/*.sql | sed 's|.*/||; s|_.*||' | sort | tail -1)
+          grep -q "WESENSE_SCHEMA_VERSION=$latest$" docker-compose.yml || { echo "Set WESENSE_SCHEMA_VERSION=$latest in docker-compose.yml"; exit 1; }
+
       - name: Create a CI .env
         run: |
           cp .env.sample .env

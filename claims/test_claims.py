@@ -154,6 +154,18 @@ class Load(unittest.TestCase):
             self.assertEqual(c.authenticate(*board(KEY, MAC)), "allow")
         self.assertLess(time.monotonic() - start, 1)
 
+    def test_an_oversized_question_is_refused_and_its_connection_closed(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        service = claims.Claims(":memory:", on_map=lambda mac: False)
+        threading.Thread(target=claims.serve, args=(service, port), daemon=True).start()
+        time.sleep(0.3)
+        link = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        link.request("POST", "/auth", '{"username":"mqttuser","password":"%s"}' % ("p" * 5000))
+        reply = link.getresponse()
+        self.assertEqual((reply.getheader("Connection"), b'"deny"' in reply.read()), ("close", True))
+
     def test_the_broker_can_reuse_its_connection(self):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))

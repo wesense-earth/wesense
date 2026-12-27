@@ -185,7 +185,10 @@ def serve(claims: Claims, port: int):
 
         def do_POST(self):
             try:
-                body = json.loads(self.rfile.read(min(int(self.headers["Content-Length"]), 4096)))
+                length = int(self.headers["Content-Length"])
+                if not 0 <= length <= 4096:
+                    raise ValueError(f"question of {length} bytes")
+                body = json.loads(self.rfile.read(length))
                 if self.path == "/auth":
                     ask, fields = claims.authenticate, ("username", "password")
                 elif self.path == "/webhook":
@@ -201,10 +204,13 @@ def serve(claims: Claims, port: int):
             except Exception:
                 log.exception("Could not answer %s; refusing", self.path)
                 result = "deny"
+                self.close_connection = True   # whatever was left unread must not be taken for the next question
             reply = json.dumps({"result": result, "is_superuser": False}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(reply)))
+            if self.close_connection:
+                self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(reply)
 

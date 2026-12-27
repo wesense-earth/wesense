@@ -9,12 +9,12 @@ ALTER TABLE wesense.sensor_readings
     ADD COLUMN IF NOT EXISTS lora_rssi Nullable(Int16),
     ADD COLUMN IF NOT EXISTS lora_snr Nullable(Float32);
 
+-- One column for all three, as a tuple: argMax skips a plain NULL, so a sensor that
+-- moved from LoRaWAN to WiFi would otherwise keep its old radio figures.
 ALTER TABLE wesense.sensor_latest
-    ADD COLUMN IF NOT EXISTS lora_spreading_factor AggregateFunction(argMax, Nullable(UInt8), DateTime64(3, 'UTC')),
-    ADD COLUMN IF NOT EXISTS lora_rssi AggregateFunction(argMax, Nullable(Int16), DateTime64(3, 'UTC')),
-    ADD COLUMN IF NOT EXISTS lora_snr AggregateFunction(argMax, Nullable(Float32), DateTime64(3, 'UTC'));
+    ADD COLUMN IF NOT EXISTS lora_radio AggregateFunction(argMax, Tuple(Nullable(UInt8), Nullable(Int16), Nullable(Float32)), DateTime64(3, 'UTC'));
 
--- The same view as migration 011, carrying the three new columns.
+-- The same view as migration 011, carrying the radio figures.
 ALTER TABLE wesense.sensor_latest_mv MODIFY QUERY
 SELECT
     device_id,
@@ -36,8 +36,6 @@ SELECT
     argMaxState(deployment_location, timestamp) AS deployment_location,
     argMaxState(node_info, timestamp) AS node_info,
     argMaxState(node_info_url, timestamp) AS node_info_url,
-    argMaxState(lora_spreading_factor, timestamp) AS lora_spreading_factor,
-    argMaxState(lora_rssi, timestamp) AS lora_rssi,
-    argMaxState(lora_snr, timestamp) AS lora_snr
+    argMaxState((lora_spreading_factor, lora_rssi, lora_snr), timestamp) AS lora_radio
 FROM wesense.sensor_readings
 GROUP BY device_id, reading_type;

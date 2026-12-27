@@ -94,9 +94,9 @@ check "a wrong password is refused" '! client mosquitto_pub -u "own-$(oid $KEY)-
 
 check "a connection with no login is refused" '! client mosquitto_pub -t $TOPIC -m x >/dev/null 2>&1'
 
+compose stop claims >/dev/null 2>&1   # first: stopping takes long enough to outlast the listener
 listen "$DIR/down" 15 'wesense/#' "${OPERATOR[@]}"
 sleep 4
-compose stop claims >/dev/null 2>&1
 client mosquitto_pub "${OWNER[@]}" -t $TOPIC/command/system/restart -m after-the-service-stopped >/dev/null 2>&1
 client mosquitto_pub "${PUBLIC[@]}" -t wesense/v2/wifi/nz/auk/shed_0a0b0c0d0e0f -m public-after-stop >/dev/null 2>&1
 client mosquitto_pub "${OPERATOR[@]}" -t wesense/test -m operator-still-works

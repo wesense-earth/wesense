@@ -1,6 +1,10 @@
 """Who owns which board, and what each login may do. Run: python3 -m unittest discover claims"""
 import hashlib
 import hmac
+import http.client
+import socket
+import threading
+import time
 import unittest
 
 import claims
@@ -139,6 +143,31 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.c.authenticate(*board(OTHER, MAC)), "deny")   # it is on the map by now
         self.c.approve(MAC)
         self.assertEqual(self.c.authenticate(*board(OTHER, MAC)), "allow")
+
+
+class Load(unittest.TestCase):
+    def test_a_login_is_checked_quickly(self):   # every board signs in again after a broker restart
+        c = claims.Claims(":memory:", on_map=lambda mac: False)
+        c.authenticate(*board(KEY, MAC))
+        start = time.monotonic()
+        for _ in range(2000):
+            self.assertEqual(c.authenticate(*board(KEY, MAC)), "allow")
+        self.assertLess(time.monotonic() - start, 1)
+
+    def test_the_broker_can_reuse_its_connection(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        service = claims.Claims(":memory:", on_map=lambda mac: False)
+        threading.Thread(target=claims.serve, args=(service, port), daemon=True).start()
+        time.sleep(0.3)
+        link = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        for method, path, body in (("GET", "/health", None), ("POST", "/auth", '{"username":"a","password":"b"}'),
+                                   ("GET", "/nothing", None)):
+            link.request(method, path, body)
+            reply = link.getresponse()
+            reply.read()
+            self.assertEqual((reply.version, reply.getheader("Content-Length") is not None), (11, True), path)
 
 
 if __name__ == "__main__":

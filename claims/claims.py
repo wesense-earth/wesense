@@ -38,7 +38,9 @@ def owner_id(key: str) -> str:
 
 
 def salted(password: str, salt: bytes) -> str:
-    return salt.hex() + ":" + hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1).hex()
+    # A fast hash on purpose: these passwords are at least 32 characters and made by software, so
+    # there is nothing to guess, and every board signs in again after a broker restart.
+    return salt.hex() + ":" + hashlib.sha256(salt + password.encode()).hexdigest()
 
 
 def matches(password: str, kept: str) -> bool:
@@ -171,11 +173,14 @@ def serve(claims: Claims, port: int):
     lock = threading.Lock()   # one question at a time reaches the database
 
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"   # the broker reuses its connections; each reply needs a length
+
         def log_message(self, *args):
             pass   # requests carry passwords; nothing about them is logged here
 
         def do_GET(self):
             self.send_response(200 if self.path == "/health" else 404)
+            self.send_header("Content-Length", "0")
             self.end_headers()
 
         def do_POST(self):
@@ -203,8 +208,11 @@ def serve(claims: Claims, port: int):
             self.end_headers()
             self.wfile.write(reply)
 
+    class Server(ThreadingHTTPServer):
+        request_queue_size = 128   # the default of 5 drops connections when many boards arrive at once
+
     # A thread per connection: the broker keeps several open and idle.
-    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+    Server(("0.0.0.0", port), Handler).serve_forever()
 
 
 def main():

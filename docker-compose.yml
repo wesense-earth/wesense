@@ -313,6 +313,9 @@ services:
       - ${DATA_DIR:-./data}/certs:/etc/clickhouse-server/certs:ro
     environment:
       - CLICKHOUSE_DB=${CLICKHOUSE_DB:-wesense}
+      # The newest file in clickhouse/migrations. Migrations are applied when the container starts,
+      # and changing this is what makes `docker compose up -d` recreate it after an upgrade.
+      - WESENSE_SCHEMA_VERSION=013
       # Admin user — used by Docker image for init scripts and management
       - CLICKHOUSE_USER=default
       - CLICKHOUSE_PASSWORD=${CLICKHOUSE_ADMIN_PASSWORD:?Set CLICKHOUSE_ADMIN_PASSWORD in .env}

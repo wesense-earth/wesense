@@ -63,6 +63,7 @@ class Claims:
         self.db = sqlite3.connect(database, check_same_thread=False, isolation_level=None)
         self.db.execute("CREATE TABLE IF NOT EXISTS claims (mac TEXT PRIMARY KEY, owner TEXT, password TEXT)")
         self.db.execute("CREATE TABLE IF NOT EXISTS approved (mac TEXT PRIMARY KEY)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS webhooks (owner TEXT PRIMARY KEY, password TEXT)")
 
     def _claim(self, mac: str):
         return self.db.execute("SELECT owner, password FROM claims WHERE mac = ?", (mac,)).fetchone()
@@ -77,14 +78,38 @@ class Claims:
         if len(password) < 32:
             return "deny"
         if claim := self._claim(mac):
-            return "allow" if claim[0] == owner and matches(password, claim[1]) else "deny"
+            if claim[0] != owner:
+                return "deny"
+            if claim[1]:
+                return "allow" if matches(password, claim[1]) else "deny"
+            # Claimed through the owner's webhook: the first login over MQTT sets the board's password.
+            self.db.execute("UPDATE claims SET password = ? WHERE mac = ?", (salted(password, os.urandom(16)), mac))
+            return "allow"
+        return "allow" if self._take(mac, owner, salted(password, os.urandom(16))) else "deny"
+
+    def _take(self, mac: str, owner: str, password: str) -> bool:
+        """Claims an unclaimed board, if it is new here or the operator approved it."""
         approved = self.db.execute("DELETE FROM approved WHERE mac = ?", (mac,)).rowcount
         if not approved and self.on_map(mac):
             log.warning("Refused to claim %s: it is already on the map. To allow it: claims.py approve %s", mac, mac)
-            return "deny"
-        self.db.execute("INSERT OR IGNORE INTO claims VALUES (?, ?, ?)", (mac, owner, salted(password, os.urandom(16))))
+            return False
+        self.db.execute("INSERT INTO claims VALUES (?, ?, ?)", (mac, owner, password))
         log.info("Board %s claimed by owner %s", mac, owner)
-        return self.authenticate(username, password)
+        return True
+
+    def webhook(self, owner: str, password: str, mac: str) -> bool:
+        """Whether an owner's TTN webhook may send readings for this board. The first password used is kept."""
+        if not re.fullmatch("[0-9a-f]{16}", owner) or not re.fullmatch("[0-9a-f]{12}", mac) or len(password) < 32:
+            return False
+        kept = self.db.execute("SELECT password FROM webhooks WHERE owner = ?", (owner,)).fetchone()
+        if kept and not matches(password, kept[0]):
+            return False
+        claim = self._claim(mac)
+        if not (claim[0] == owner if claim else self._take(mac, owner, "")):
+            return False
+        if not kept:
+            self.db.execute("INSERT INTO webhooks VALUES (?, ?)", (owner, salted(password, os.urandom(16))))
+        return True
 
     def authorise(self, username: str, action: str, topic: str) -> str:
         parts = topic.split("/")
@@ -92,12 +117,20 @@ class Claims:
         mac = topic_mac(parts[5]) if in_wifi else None
         claim = self._claim(mac) if mac else None
         if username == "public-sensor":
-            return "deny" if claim else "ignore"
+            # Decided here, not in acl.conf: with this service down, nobody can speak for an owned board.
+            return "allow" if action == "publish" and in_wifi and len(parts) == 6 and not claim else "deny"
         board, person = BOARD_USER.fullmatch(username), OWNER_USER.fullmatch(username)
         if not board and not person:
             return "deny" if username.startswith(("own-", "owner-")) else "ignore"
+        owner = (board or person)[1]
+        if parts[:2] == ["wesense", "own"]:   # where a board tells its owner where it is
+            if board:
+                allowed = action == "publish" and parts[2:] == [owner, board[2]] and self._owns(owner, board[2])
+            else:
+                allowed = action == "subscribe" and len(parts) == 4 and parts[2] == owner
+            return "allow" if allowed else "deny"
         branch, rest = (parts[6] if len(parts) > 6 else None), parts[6:]
-        if not claim or claim[0] != (board or person)[1] or (board and board[2] != mac):
+        if not claim or claim[0] != owner or (board and board[2] != mac):
             return "deny"
         if board:
             allowed = (action == "publish" and (not rest or branch in ("status", "diagnostic"))
@@ -106,6 +139,10 @@ class Claims:
             allowed = (action == "publish" and branch == "command"
                        or action == "subscribe" and branch in ("status", "diagnostic"))
         return "allow" if allowed else "deny"
+
+    def _owns(self, owner: str, mac: str) -> bool:
+        claim = self._claim(mac)
+        return bool(claim) and claim[0] == owner
 
     def boards(self, key: str) -> list:
         return [r[0] for r in self.db.execute("SELECT mac FROM claims WHERE owner = ? ORDER BY mac", (owner_id(key),))]
@@ -146,12 +183,16 @@ def serve(claims: Claims, port: int):
                 body = json.loads(self.rfile.read(min(int(self.headers["Content-Length"]), 4096)))
                 if self.path == "/auth":
                     ask, fields = claims.authenticate, ("username", "password")
+                elif self.path == "/webhook":
+                    ask, fields = claims.webhook, ("owner", "password", "mac")
                 elif self.path == "/acl":
                     ask, fields = claims.authorise, ("username", "action", "topic")
                 else:
                     return self.send_error(404)
                 with lock:
                     result = ask(*(str(body[f]) for f in fields))
+                if isinstance(result, bool):
+                    result = "allow" if result else "deny"
             except Exception:
                 log.exception("Could not answer %s; refusing", self.path)
                 result = "deny"

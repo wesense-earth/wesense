@@ -137,7 +137,10 @@ if [ -n "$MQTT_USER" ] && [ -n "$MQTT_PASSWORD" ]; then
         export EMQX_AUTHORIZATION__SOURCES__1__URL="http://claims:8080/acl"
         export EMQX_AUTHORIZATION__SOURCES__1__BODY='{username = "${username}", action = "${action}", topic = "${topic}"}'
         export EMQX_AUTHORIZATION__SOURCES__2__TYPE="file"
-        export EMQX_AUTHORIZATION__SOURCES__2__PATH="/opt/emqx/etc/acl.conf"
+        # The claims service decides what the public login may publish, so the rule in acl.conf
+        # that would let it through while the service is down is left out.
+        grep -v '{allow, {username, "public-sensor"}' /opt/emqx/etc/acl.conf > /opt/emqx/data/acl-owner.conf
+        export EMQX_AUTHORIZATION__SOURCES__2__PATH="/opt/emqx/data/acl-owner.conf"
     fi
 
     # Leave the CSV in place: EMQX can report healthy before it has read it, and

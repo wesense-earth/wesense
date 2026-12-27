@@ -23,7 +23,7 @@ trap 'compose down -v >/dev/null 2>&1' EXIT
 client() {
   local tool=$1; shift
   local net; net=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' wesense-emqx)
-  docker run --rm --network "$net" eclipse-mosquitto:2 "$tool" -h wesense-emqx "$@"
+  docker run --rm -i --network "$net" eclipse-mosquitto:2 "$tool" -h wesense-emqx "$@"
 }
 OWNER=(-u owner -P owner-password-1)
 PUBLIC=(-u public-sensor -P wesense-public)
@@ -56,6 +56,24 @@ heard PUBLIC "$DIR/public"
 client mosquitto_pub "${OWNER[@]}" -t wesense/v2/wifi/nz/auk/board_1 -m secret
 wait
 check "the public login cannot read" '! grep -q secret "$DIR/public"'
+
+# $ topics are not matched by "#", and $delayed/... publishes to the real topic later.
+heard OWNER "$DIR/dollar"
+client mosquitto_pub "${PUBLIC[@]}" -t '$delayed/1/wesense/v2/wifi/nz/auk/board_1/command/system/restart' -m delayed-command
+wait
+check "it cannot command a board by delayed publishing" '! grep -q delayed-command "$DIR/dollar"'
+# Connecting under another client's ID must not knock that client off.
+ids() { docker exec wesense-emqx emqx ctl clients list; }
+(sleep 25) | client mosquitto_pub "${OWNER[@]}" -i wesense-service -l -t wesense/test >/dev/null 2>&1 &
+sleep 5
+(sleep 15) | client mosquitto_pub "${PUBLIC[@]}" -i wesense-service -l -t wesense/v2/wifi/nz/auk/board_1 >/dev/null 2>&1 &
+(sleep 15) | client mosquitto_pub "${PUBLIC[@]}" -i wesense-service -l -t wesense/v2/wifi/nz/auk/board_1 >/dev/null 2>&1 &
+sleep 7
+ids > "$DIR/ids"
+check "it cannot take over your connection" 'grep -q "Client(wesense-service, username=owner" "$DIR/ids"'
+check "nor another public one: each gets an ID of its own" \
+  '[ "$(grep -c "Client(pub-.\{8\}-wesense-service, username=public-sensor" "$DIR/ids")" = 2 ]'
+wait
 
 start false
 check "turned off, the public login is refused" '! client mosquitto_pub "${PUBLIC[@]}" -t wesense/v2/wifi/nz/auk/board_1 -m x >/dev/null 2>&1'

@@ -1059,6 +1059,7 @@ services:
       - LIVE_TRANSPORT_URL=${LIVE_TRANSPORT_URL:-http://live-transport:5300}
       # Where the menu's Flasher link goes
       - FLASHER_URL=${FLASHER_URL:-https://wesense.earth/flasher/}
+      - OWNER_MQTT_URL=${OWNER_MQTT_URL:-}
       # Container resource stats (optional — requires Docker socket mount below)
       - DOCKER_STATS_ENABLED=${DOCKER_STATS_ENABLED:-false}
       - DOCKER_STATS_CONTAINER_PREFIX=${DOCKER_STATS_CONTAINER_PREFIX:-wesense}

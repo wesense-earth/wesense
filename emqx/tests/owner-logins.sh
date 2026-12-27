@@ -31,7 +31,7 @@ client() {
 fail=0
 check() { if eval "$2"; then echo "PASS  $1"; else echo "FAIL  $1"; fail=1; fi; }
 hex() { openssl dgst -sha256 "$@" | awk '{print $NF}'; }
-oid() { printf %s "$1" | hex | cut -c1-16; }
+oid() { printf owner-id | hex -hmac "$1" | cut -c1-16; }
 board_password() { printf 'board:%s' "$2" | hex -hmac "$1"; }
 
 KEY=owner-key-one-owner-key-one-0001 OTHER=owner-key-two-owner-key-two-0002

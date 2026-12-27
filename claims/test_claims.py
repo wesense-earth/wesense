@@ -15,6 +15,10 @@ def board(key, mac):
     return f"own-{claims.owner_id(key)}-{mac}", hmac.new(key.encode(), f"board:{mac}".encode(), hashlib.sha256).hexdigest()
 
 
+def stored(c):
+    return c.db.execute("SELECT password FROM claims").fetchall()
+
+
 def owner(key):
     return f"owner-{claims.owner_id(key)}", key
 
@@ -26,6 +30,9 @@ class Ids(unittest.TestCase):
         self.assertEqual(claims.topic_mac("Office_105b2cfeff72da90"), "90da722c5b10")   # C6: an 8-byte address
         for bad in ("office", "office_+", "#", "office_123"):
             self.assertIsNone(claims.topic_mac(bad))
+        # The ingester takes a reading only if these two read the name the same way.
+        self.assertIsNone(claims.topic_mac("x_1c20d962f8b80000"))   # zeros padding it into a real board
+        self.assertEqual(claims.topic_mac("a\nb_1c20d962f8b8"), MAC)
 
 
 class Rules(unittest.TestCase):
@@ -44,6 +51,18 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.c.authenticate(self.user, self.password), "allow")
         self.assertEqual(self.c.authenticate(self.user, "y" * 64), "deny")
         self.assertEqual(self.c.authenticate(board(OTHER, MAC)[0], board(OTHER, MAC)[1]), "deny")
+
+    def test_passwords_are_stored_salted(self):
+        self.c.authenticate(self.user, self.password)
+        other = claims.Claims(":memory:", on_map=lambda mac: False)
+        other.authenticate(self.user, self.password)
+        self.assertNotEqual(stored(self.c), stored(other))
+        self.assertNotIn(hashlib.sha256(self.password.encode()).hexdigest(), stored(self.c)[0][0])
+
+    def test_weak_keys_and_passwords_are_refused(self):
+        self.assertEqual(self.c.authenticate(*owner("abc")), "deny")
+        self.assertEqual(self.c.authenticate(self.user, "abc"), "deny")
+        self.assertEqual(self.c.authenticate(self.user, self.password), "allow")   # the weak try claimed nothing
 
     def test_a_board_publishes_and_listens_only_as_itself(self):
         self.c.authenticate(self.user, self.password)

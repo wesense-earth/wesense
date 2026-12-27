@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Owner logins: who owns which board, answered to the MQTT broker over HTTP.
 
-A person has one secret owner key. Its fingerprint, the owner ID, names two kinds of login:
+A person has one secret owner key. Its fingerprint, the owner ID, names two kinds of login.
+
+The owner ID is the first 16 hex digits of HMAC-SHA256(owner key, "owner-id").
 
   own-<owner id>-<mac>   a board; its password is HMAC-SHA256(owner key, "board:<mac>")
   owner-<owner id>       the person; the password is the owner key itself
@@ -27,12 +29,20 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BOARD_USER = re.compile(r"own-([0-9a-f]{16})-([0-9a-f]{12})")
 OWNER_USER = re.compile(r"owner-([0-9a-f]{16})")
-DEVICE_ID = re.compile(r".*_([0-9a-f]{12}|[0-9a-f]{16})")
+DEVICE_ID = re.compile(r"[^/]*_([0-9a-f]{12}|[0-9a-f]{16})")   # as the ingester reads it
 log = logging.getLogger("claims")
 
 
 def owner_id(key: str) -> str:
-    return hashlib.sha256(key.encode()).hexdigest()[:16]
+    return hmac.new(key.encode(), b"owner-id", hashlib.sha256).hexdigest()[:16]
+
+
+def salted(password: str, salt: bytes) -> str:
+    return salt.hex() + ":" + hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1).hex()
+
+
+def matches(password: str, kept: str) -> bool:
+    return hmac.compare_digest(salted(password, bytes.fromhex(kept.split(":")[0])), kept)
 
 
 def topic_mac(device: str):
@@ -59,18 +69,20 @@ class Claims:
 
     def authenticate(self, username: str, password: str) -> str:
         if found := OWNER_USER.fullmatch(username):
-            return "allow" if hmac.compare_digest(owner_id(password), found[1]) else "deny"
+            strong = len(password) >= 32
+            return "allow" if strong and hmac.compare_digest(owner_id(password), found[1]) else "deny"
         if not (found := BOARD_USER.fullmatch(username)):
             return "ignore" if not username.startswith(("own-", "owner-")) else "deny"
         owner, mac = found.groups()
-        digest = hashlib.sha256(password.encode()).hexdigest()   # the password is 256 random-looking bits
+        if len(password) < 32:
+            return "deny"
         if claim := self._claim(mac):
-            return "allow" if claim[0] == owner and hmac.compare_digest(claim[1], digest) else "deny"
+            return "allow" if claim[0] == owner and matches(password, claim[1]) else "deny"
         approved = self.db.execute("DELETE FROM approved WHERE mac = ?", (mac,)).rowcount
         if not approved and self.on_map(mac):
             log.warning("Refused to claim %s: it is already on the map. To allow it: claims.py approve %s", mac, mac)
             return "deny"
-        self.db.execute("INSERT OR IGNORE INTO claims VALUES (?, ?, ?)", (mac, owner, digest))
+        self.db.execute("INSERT OR IGNORE INTO claims VALUES (?, ?, ?)", (mac, owner, salted(password, os.urandom(16))))
         log.info("Board %s claimed by owner %s", mac, owner)
         return self.authenticate(username, password)
 

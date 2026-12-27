@@ -182,7 +182,7 @@ services:
     image: python:3.13-slim
     container_name: wesense-claims
     labels:
-      wesense.files: "c7c7a7e4ce7a"
+      wesense.files: "f469574a25ad"
     profiles: ["guardian"]
     depends_on:
       config-check:

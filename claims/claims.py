@@ -8,6 +8,9 @@ The owner ID is the first 16 hex digits of HMAC-SHA256(owner key, "owner-id").
   own-<owner id>-<mac>   a board; its password is HMAC-SHA256(owner key, "board:<mac>")
   owner-<owner id>       the person; the password is the owner key itself
 
+An owner releases a board by publishing to wesense/own/<owner id>/<mac>/release; the next login to
+connect with it then claims it.
+
 The first password a board connects with claims it. A board already on the map needs the
 operator's approval, or anyone who saw it there could claim it. The key is never stored.
 
@@ -128,8 +131,18 @@ class Claims:
         if parts[:2] == ["wesense", "own"]:   # where a board tells its owner where it is
             if board:
                 allowed = action == "publish" and parts[2:] == [owner, board[2]] and self._owns(owner, board[2])
-            else:
-                allowed = action == "subscribe" and len(parts) == 4 and parts[2] == owner
+            elif parts[2:3] != [owner]:
+                allowed = False
+            elif action == "subscribe":
+                allowed = len(parts) == 4
+            elif len(parts) == 4:   # to clear the announcement of a board that has been released
+                allowed = True
+            else:   # publishing here is how an owner releases a board
+                allowed = len(parts) == 5 and parts[4] == "release" and self._owns(owner, parts[3])
+                if allowed:
+                    self.release(parts[3])
+                    self.approve(parts[3])   # or the next owner would have to ask the operator
+                    log.info("Board %s released by owner %s", parts[3], owner)
             return "allow" if allowed else "deny"
         branch, rest = (parts[6] if len(parts) > 6 else None), parts[6:]
         if not claim or claim[0] != owner or (board and board[2] != mac):

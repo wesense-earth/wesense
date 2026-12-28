@@ -176,14 +176,13 @@ services:
     image: certbot/dns-cloudflare:latest
     container_name: wesense-certbot
     labels:
-      wesense.files: "f2e4784c2a02"
+      wesense.files: "0c9427b8327f"
     profiles: ["tls"]
     entrypoint: /scripts/certbot-entrypoint.sh
     volumes:
       - ${DATA_DIR:-./data}/certs:/certs
       - ${DATA_DIR:-./data}/certbot:/etc/letsencrypt
       - ./scripts/certbot-entrypoint.sh:/scripts/certbot-entrypoint.sh:ro
-      - /var/run/docker.sock:/var/run/docker.sock:ro
     environment:
       - TLS_DOMAIN=${TLS_DOMAIN:-}
       - CLOUDFLARE_API_TOKEN=${CLOUDFLARE_API_TOKEN:-}

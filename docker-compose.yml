@@ -38,7 +38,6 @@ services:
       - TTN_WEBHOOK_ENABLED=${TTN_WEBHOOK_ENABLED:-false}
       - TTN_WEBHOOK_SECRET=${TTN_WEBHOOK_SECRET:-}
       - MQTT_PUBLIC_SENSORS=${MQTT_PUBLIC_SENSORS:-false}
-      - MQTT_OWNER_LOGINS=${MQTT_OWNER_LOGINS:-false}
       - COMPOSE_PROFILES=${COMPOSE_PROFILES:-}
     entrypoint: /bin/sh
     command:
@@ -83,14 +82,6 @@ services:
               echo "ERROR: MQTT_PUBLIC_SENSORS=true needs MQTT_USER and MQTT_PASSWORD, or anyone could do anything"
               ok=false
             fi
-            if [ "$$MQTT_OWNER_LOGINS" = "true" ] && { [ -z "$$MQTT_USER" ] || [ -z "$$MQTT_PASSWORD" ]; }; then
-              echo "ERROR: MQTT_OWNER_LOGINS=true needs MQTT_USER and MQTT_PASSWORD, or anyone could do anything"
-              ok=false
-            fi
-            if [ "$$MQTT_OWNER_LOGINS" = "true" ] && ! echo "$$COMPOSE_PROFILES" | grep -q guardian; then
-              echo "ERROR: MQTT_OWNER_LOGINS=true needs the guardian profile: claiming a board asks the database"
-              ok=false
-            fi
             ;;
         esac
 
@@ -122,7 +113,7 @@ services:
     image: emqx/emqx:5.8.9
     container_name: wesense-emqx
     labels:
-      wesense.files: "f7af87884654"
+      wesense.files: "72e0a5b9f8a3"
     profiles: ["hub", "guardian"]
     user: "0:0"
     depends_on:
@@ -151,8 +142,6 @@ services:
       - MQTT_PASSWORD=${MQTT_PASSWORD:-}
       # A published login that can only send sensor readings (for public hubs)
       - MQTT_PUBLIC_SENSORS=${MQTT_PUBLIC_SENSORS:-false}
-      # Logins that own their boards, answered by the claims service
-      - MQTT_OWNER_LOGINS=${MQTT_OWNER_LOGINS:-false}
       # Dashboard password (overrides default admin/public)
       - EMQX_DASHBOARD__DEFAULT_PASSWORD=${EMQX_DASHBOARD_PASSWORD:-public}
       # TLS listeners (disabled by default, enable in .env with certificates)
@@ -170,46 +159,6 @@ services:
       timeout: 10s
       retries: 5
       start_period: 90s
-    restart: always
-    networks:
-      - wesense-net
-
-  # ===========================================================================
-  # Claims — who owns which board (MQTT_OWNER_LOGINS=true). The broker asks it
-  # about logins named own-… and owner-…. No ports are published.
-  # ===========================================================================
-  claims:
-    image: python:3.13-slim
-    container_name: wesense-claims
-    labels:
-      wesense.files: "4c37cc8a125d"
-    profiles: ["guardian"]
-    depends_on:
-      config-check:
-        condition: service_completed_successfully
-    command:
-      - sh
-      - -c
-      - chown -R $$PUID:$$PGID /data && exec setpriv --reuid=$$PUID --regid=$$PGID --clear-groups python /app/claims.py
-    volumes:
-      - ./claims/claims.py:/app/claims.py:ro
-      - ${DATA_DIR:-./data}/claims:/data
-      - ${DATA_DIR:-./data}/certs:/certs:ro
-    environment:
-      - PUID=${PUID:-1000}
-      - PGID=${PGID:-1000}
-      - CLICKHOUSE_HOST=${CLICKHOUSE_HOST:-clickhouse}
-      - CLICKHOUSE_DATABASE=${CLICKHOUSE_DB:-wesense}
-      - CLICKHOUSE_USER=${CLICKHOUSE_USER:-wesense}
-      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:-}
-      - TLS_ENABLED=${TLS_ENABLED:-false}
-      - TLS_CA_CERTFILE=/certs/ca.pem
-      - TZ=${TZ:-Pacific/Auckland}
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
-      interval: 30s
-      timeout: 5s
-      start_period: 10s
     restart: always
     networks:
       - wesense-net
@@ -815,7 +764,6 @@ services:
       # TTN webhook (optional)
       - TTN_WEBHOOK_ENABLED=${TTN_WEBHOOK_ENABLED:-false}
       - TTN_WEBHOOK_PORT=${TTN_WEBHOOK_PORT:-5000}
-      - MQTT_OWNER_LOGINS=${MQTT_OWNER_LOGINS:-false}
       - TTN_WEBHOOK_SECRET=${TTN_WEBHOOK_SECRET:-}
       # Logging
       - DEBUG=${DEBUG:-false}
@@ -1075,7 +1023,6 @@ services:
       - LIVE_TRANSPORT_URL=${LIVE_TRANSPORT_URL:-http://live-transport:5300}
       # Where the menu's Flasher link goes
       - FLASHER_URL=${FLASHER_URL:-https://wesense.earth/flasher/}
-      - OWNER_MQTT_URL=${OWNER_MQTT_URL:-}
       # Container resource stats (optional — requires Docker socket mount below)
       - DOCKER_STATS_ENABLED=${DOCKER_STATS_ENABLED:-false}
       - DOCKER_STATS_CONTAINER_PREFIX=${DOCKER_STATS_CONTAINER_PREFIX:-wesense}

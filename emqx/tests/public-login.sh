@@ -57,6 +57,23 @@ client mosquitto_pub "${OWNER[@]}" -t wesense/v2/wifi/nz/auk/board_1 -m secret
 wait
 check "the public login cannot read" '! grep -q secret "$DIR/public"'
 
+# What a board with an owner needs, and no more: its signed commands, its replies, and the note
+# that puts it on the owner's list.
+BOARD=wesense/v2/wifi/nz/auk/board_1
+NOTE=wesense/own/$(printf 'a%.0s' $(seq 64))/b8f862d9201c
+client mosquitto_sub "${PUBLIC[@]}" -t $BOARD/signed -v -W 10 > "$DIR/board" 2>/dev/null &
+heard OWNER "$DIR/replies"
+client mosquitto_pub "${OWNER[@]}" -t $BOARD/signed -m passed-on
+client mosquitto_pub "${PUBLIC[@]}" -t $BOARD/signed -m from-a-stranger
+client mosquitto_pub "${PUBLIC[@]}" -t $BOARD/status/command -m board-reply
+client mosquitto_pub "${PUBLIC[@]}" -t $NOTE -m board-note
+wait
+check "a board on the public login receives its signed commands" 'grep -q passed-on "$DIR/board"'
+check "only the station can send them" '! grep -q from-a-stranger "$DIR/replies"'
+check "it can reply" 'grep -q board-reply "$DIR/replies"'
+client mosquitto_pub "${PUBLIC[@]}" -r -t $NOTE -m kept-note
+check "it can say who owns it" 'client mosquitto_sub "${OWNER[@]}" -t wesense/own/+/+ -v -W 3 2>/dev/null | grep -q kept-note'
+
 # $ topics are not matched by "#", and $delayed/... publishes to the real topic later.
 heard OWNER "$DIR/dollar"
 client mosquitto_pub "${PUBLIC[@]}" -t '$delayed/1/wesense/v2/wifi/nz/auk/board_1/command/system/restart' -m delayed-command

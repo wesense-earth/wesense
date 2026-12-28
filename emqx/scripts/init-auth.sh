@@ -123,26 +123,6 @@ if [ -n "$MQTT_USER" ] && [ -n "$MQTT_PASSWORD" ]; then
     export EMQX_AUTHENTICATION__1__BOOTSTRAP_FILE="$BOOTSTRAP_FILE"
     export EMQX_AUTHENTICATION__1__BOOTSTRAP_TYPE="hash"
 
-    # Logins named own-… and owner-… are answered by the claims service. acl.conf refuses
-    # them everything, so only what the service allows gets through.
-    if [ "${MQTT_OWNER_LOGINS:-false}" = "true" ]; then
-        export EMQX_AUTHENTICATION__2__MECHANISM="password_based"
-        export EMQX_AUTHENTICATION__2__BACKEND="http"
-        export EMQX_AUTHENTICATION__2__METHOD="post"
-        export EMQX_AUTHENTICATION__2__URL="http://claims:8080/auth"
-        # A whole map in one value: a variable per field would send the names in capitals.
-        export EMQX_AUTHENTICATION__2__BODY='{username = "${username}", password = "${password}"}'
-        export EMQX_AUTHORIZATION__SOURCES__1__TYPE="http"
-        export EMQX_AUTHORIZATION__SOURCES__1__METHOD="post"
-        export EMQX_AUTHORIZATION__SOURCES__1__URL="http://claims:8080/acl"
-        export EMQX_AUTHORIZATION__SOURCES__1__BODY='{username = "${username}", action = "${action}", topic = "${topic}"}'
-        export EMQX_AUTHORIZATION__SOURCES__2__TYPE="file"
-        # The claims service decides what the public login may publish, so the rule in acl.conf
-        # that would let it through while the service is down is left out.
-        grep -v '{allow, {username, "public-sensor"}' /opt/emqx/etc/acl.conf > /opt/emqx/data/acl-owner.conf
-        export EMQX_AUTHORIZATION__SOURCES__2__PATH="/opt/emqx/data/acl-owner.conf"
-    fi
-
     # Leave the CSV in place: EMQX can report healthy before it has read it, and
     # deleting it then leaves an empty user database (it holds only a salted hash).
 

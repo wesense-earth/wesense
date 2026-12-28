@@ -447,6 +447,9 @@ services:
       - TLS_CA_CERTFILE=/app/certs/ca.pem
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
       - TZ=${TZ:-Pacific/Auckland}
+    ports:
+      # For the archive replicator, which is on the host network. Not reachable from outside.
+      - "127.0.0.1:${PORT_STORAGE_BROKER:-8085}:8080"
     extra_hosts:
       - "wesense-orbitdb:host-gateway"
       - "archive-replicator:host-gateway"
@@ -512,6 +515,8 @@ services:
       # reach each other on the host's localhost. Do NOT change this to the
       # Docker service name — host-networked containers can't resolve it.
       - ORBITDB_URL=http://localhost:5200
+      # The local storage broker, asked for readings on behalf of peers
+      - BROKER_URL=http://localhost:${PORT_STORAGE_BROKER:-8085}
       - ANNOUNCE_ADDRESS=${ANNOUNCE_ADDRESS:-}
       - WESENSE_PROXY=${WESENSE_PROXY:-}
       - WESENSE_PROXY_IROH_PORT=${WESENSE_PROXY_IROH_PORT:-}

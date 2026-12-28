@@ -113,7 +113,7 @@ services:
     image: emqx/emqx:5.8.9
     container_name: wesense-emqx
     labels:
-      wesense.files: "98fdc903aa5b"
+      wesense.files: "0f7cae295cdc"
     profiles: ["hub", "guardian"]
     user: "0:0"
     depends_on:

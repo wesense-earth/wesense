@@ -29,6 +29,11 @@ chown -R "$PUID:$PGID" /opt/emqx/data /opt/emqx/log 2>/dev/null || true
 # files land somewhere PUID:PGID owns, regardless of /etc/passwd.
 export HOME=/opt/emqx
 
+# Every login this station has made from .env and not yet removed, one per line. The broker's
+# user can write to this folder, so it is only ever read and written as that user.
+RECORD=/opt/emqx/data/station-logins
+as_emqx() { setpriv --reuid="$PUID" --regid="$PGID" --clear-groups "$@"; }
+
 # --- Make passwords in .env take effect on an existing install ---
 # Runs in the background after EMQX starts. EMQX only applies the dashboard
 # password and the bootstrap user when it first creates them.
@@ -58,8 +63,21 @@ sync_passwords() {
     # Every byte percent-encoded, so any username is safe in the URL.
     url() { printf '%s' "$1" | od -v -A n -t x1 | tr -d ' \n' | sed 's/../%&/g'; }
     users="$api/api/v5/authentication/password_based%3Abuilt_in_database/users"
-    # The login this station last made from .env, kept with the broker's data.
-    record=/opt/emqx/data/station-user
+    # Delete a login, then disconnect whoever is still connected with it: deleting alone does not.
+    remove_login() {
+        code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE "$users/$(url "$1")" -H "authorization: Bearer $token")
+        [ "$code" = "204" ] || [ "$code" = "404" ] || return 1
+        for _ in 1 2 3 4 5; do
+            found=$(curl -sf "$api/api/v5/clients?limit=1000&username=$(url "$1")" -H "authorization: Bearer $token") || return 1
+            # Client IDs are passed back exactly as the API wrote them, already escaped for JSON.
+            ids=$(printf '%s' "$found" | grep -oE '"clientid":"(\\.|[^"\\])*"' | sed 's/^"clientid"://' | paste -sd, -)
+            [ -n "$ids" ] || return 0
+            printf '[%s]' "$ids" | curl -sf -o /dev/null -X POST "$api/api/v5/clients/kickout/bulk" \
+                -H "authorization: Bearer $token" -H 'content-type: application/json' --data-binary @- || return 1
+            sleep 1
+        done
+        return 1
+    }
     i=0
     while :; do
         token=$(login) || token=""
@@ -84,18 +102,21 @@ sync_passwords() {
                     return 1
                 fi
             fi
-            # MQTT_USER renamed: the old login keeps its old password until removed.
-            old=$(cat "$record" 2>/dev/null) || old=""
-            if [ -n "$old" ] && [ "$old" != "$MQTT_USER" ] && [ "$old" != "public-sensor" ]; then
-                code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE "$users/$(url "$old")" \
-                    -H "authorization: Bearer $token")
-                if [ "$code" != "204" ] && [ "$code" != "404" ]; then
-                    echo "init-auth: ERROR — could not remove the old login '$old' (HTTP $code); it STILL WORKS. Restart this container, or delete that user in the EMQX dashboard" >&2
-                    return 1
+            # MQTT_USER renamed: an old login keeps its old password until removed.
+            keep=$MQTT_USER
+            while IFS= read -r old; do
+                case "$old" in "" | "$MQTT_USER" | public-sensor) continue ;; esac
+                if remove_login "$old"; then
+                    echo "init-auth: removed the old login '$old'"
+                else
+                    echo "init-auth: ERROR — could not remove the old login '$old'; it may STILL WORK. Restart this container, or delete that user in the EMQX dashboard" >&2
+                    keep=$(printf '%s\n%s' "$keep" "$old")
                 fi
-                echo "init-auth: removed the old login '$old'"
-            fi
-            printf '%s' "$MQTT_USER" > "$record"
+            done <<EOF
+$(as_emqx cat "$RECORD")
+EOF
+            as_emqx sh -c 'printf "%s\n" "$1" > "$2"' _ "$keep" "$RECORD"
+            [ "$keep" = "$MQTT_USER" ] || return 1
             echo "init-auth: dashboard and MQTT passwords match .env"
             return 0
         fi
@@ -130,6 +151,8 @@ if [ -n "$MQTT_USER" ] && [ -n "$MQTT_PASSWORD" ]; then
     fi
     chown "$PUID:$PGID" "$BOOTSTRAP_FILE"
     chmod 600 "$BOOTSTRAP_FILE"
+    # Recorded before the broker can create it, so no login is made without being on the list.
+    as_emqx sh -c 'grep -qxF -- "$1" "$2" 2>/dev/null || printf "%s\n" "$1" >> "$2"' _ "$MQTT_USER" "$RECORD"
 
     # Configure EMQX built-in DB authenticator via environment variable overrides
     export EMQX_AUTHENTICATION__1__MECHANISM="password_based"

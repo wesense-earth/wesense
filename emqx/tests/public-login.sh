@@ -100,12 +100,24 @@ token=\$(curl -sf -X POST \$api/api/v5/login -H 'content-type: application/json'
 curl -sf -X POST \$api$USERS -H "authorization: Bearer \$token" -H 'content-type: application/json' -d '{"user_id":"by-hand","password":"by-hand-password-1"}'
 EOF
 accepted() { client mosquitto_pub -u "$1" -P "$2" -t t -m x >/dev/null 2>&1; }
+# An earlier station login that was never tidied away is still on the record.
+docker exec -u "$(id -u):$(id -g)" wesense-emqx sh -c 'printf "by-hand-was-station\n" >> /opt/emqx/data/station-logins'
+docker exec -i wesense-emqx sh -s <<EOF >/dev/null
+api=http://127.0.0.1:18083
+token=\$(curl -sf -X POST \$api/api/v5/login -H 'content-type: application/json' -d '{"username":"admin","password":"dashboard-password-1"}' | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+curl -sf -X POST \$api$USERS -H "authorization: Bearer \$token" -H 'content-type: application/json' -d '{"user_id":"by-hand-was-station","password":"earlier-password-1"}'
+EOF
+# Someone holding the old login, reconnecting by itself while the broker restarts.
+client mosquitto_sub "${OWNER[@]}" -i holdout -t wesense/test -W 120 >/dev/null 2>&1 &
+sleep 5
 OLD_OWNER=("${OWNER[@]}")
 OWNER=(-u '!new-owner^2!' -P owner-password-1)   # punctuation that is encoded in a URL
 export MQTT_USER='!new-owner^2!'
 start true
 check "after a rename the new login works" 'accepted "!new-owner^2!" owner-password-1'
 check "and the old one is refused" '! accepted owner owner-password-1'
+check "nobody stays connected with the old one" '! ids | grep -q "username=owner,"'
+check "every earlier station login goes" '! accepted by-hand-was-station earlier-password-1'
 check "a login added by hand is kept" 'accepted by-hand by-hand-password-1'
 OWNER=("${OLD_OWNER[@]}")
 export MQTT_USER=owner

@@ -110,7 +110,7 @@ services:
   # docker-compose.override.yml.sample to docker-compose.override.yml.
   # ===========================================================================
   emqx:
-    image: emqx/emqx:5.8.9
+    image: emqx/emqx:5.10.6
     container_name: wesense-emqx
     labels:
       wesense.files: "0f7cae295cdc"

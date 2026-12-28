@@ -55,6 +55,11 @@ sync_passwords() {
             curl -sf -X POST "$api/api/v5/login" -H 'content-type: application/json' --data-binary @- |
             sed -n 's/.*"token":"\([^"]*\)".*/\1/p'
     }
+    # Every byte percent-encoded, so any username is safe in the URL.
+    url() { printf '%s' "$1" | od -v -A n -t x1 | tr -d ' \n' | sed 's/../%&/g'; }
+    users="$api/api/v5/authentication/password_based%3Abuilt_in_database/users"
+    # The login this station last made from .env, kept with the broker's data.
+    record=/opt/emqx/data/station-user
     i=0
     while :; do
         token=$(login) || token=""
@@ -68,17 +73,29 @@ sync_passwords() {
         fi
         # Fails until the bootstrap file has been imported, so retry
         if [ -n "$token" ] && printf '{"password":"%s"}' "$(json "$MQTT_PASSWORD")" |
-            curl -sf -o /dev/null -X PUT "$api/api/v5/authentication/password_based%3Abuilt_in_database/users/$MQTT_USER" \
+            curl -sf -o /dev/null -X PUT "$users/$(url "$MQTT_USER")" \
                 -H "authorization: Bearer $token" -H 'content-type: application/json' --data-binary @-; then
             # A public login turned off in .env stays in the database until removed.
             if [ "${MQTT_PUBLIC_SENSORS:-false}" != "true" ]; then
-                code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE "$api/api/v5/authentication/password_based%3Abuilt_in_database/users/public-sensor" \
+                code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE "$users/public-sensor" \
                     -H "authorization: Bearer $token")
                 if [ "$code" != "204" ] && [ "$code" != "404" ]; then
                     echo "init-auth: ERROR — could not remove the public login (HTTP $code); it STILL WORKS. Restart this container, or delete the user public-sensor in the EMQX dashboard" >&2
                     return 1
                 fi
             fi
+            # MQTT_USER renamed: the old login keeps its old password until removed.
+            old=$(cat "$record" 2>/dev/null) || old=""
+            if [ -n "$old" ] && [ "$old" != "$MQTT_USER" ] && [ "$old" != "public-sensor" ]; then
+                code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE "$users/$(url "$old")" \
+                    -H "authorization: Bearer $token")
+                if [ "$code" != "204" ] && [ "$code" != "404" ]; then
+                    echo "init-auth: ERROR — could not remove the old login '$old' (HTTP $code); it STILL WORKS. Restart this container, or delete that user in the EMQX dashboard" >&2
+                    return 1
+                fi
+                echo "init-auth: removed the old login '$old'"
+            fi
+            printf '%s' "$MQTT_USER" > "$record"
             echo "init-auth: dashboard and MQTT passwords match .env"
             return 0
         fi

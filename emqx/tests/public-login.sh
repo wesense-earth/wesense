@@ -92,6 +92,26 @@ check "nor another public one: each gets an ID of its own" \
   '[ "$(grep -c "Client(pub-.\{8\}-wesense-service, username=public-sensor" "$DIR/ids")" = 2 ]'
 wait
 
+# A renamed station login: the old one stops working, logins added by hand stay.
+USERS=/api/v5/authentication/password_based%3Abuilt_in_database/users
+docker exec -i wesense-emqx sh -s <<EOF >/dev/null
+api=http://127.0.0.1:18083
+token=\$(curl -sf -X POST \$api/api/v5/login -H 'content-type: application/json' -d '{"username":"admin","password":"dashboard-password-1"}' | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+curl -sf -X POST \$api$USERS -H "authorization: Bearer \$token" -H 'content-type: application/json' -d '{"user_id":"by-hand","password":"by-hand-password-1"}'
+EOF
+accepted() { client mosquitto_pub -u "$1" -P "$2" -t t -m x >/dev/null 2>&1; }
+OLD_OWNER=("${OWNER[@]}")
+OWNER=(-u '!new-owner^2!' -P owner-password-1)   # punctuation that is encoded in a URL
+export MQTT_USER='!new-owner^2!'
+start true
+check "after a rename the new login works" 'accepted "!new-owner^2!" owner-password-1'
+check "and the old one is refused" '! accepted owner owner-password-1'
+check "a login added by hand is kept" 'accepted by-hand by-hand-password-1'
+OWNER=("${OLD_OWNER[@]}")
+export MQTT_USER=owner
+start true
+check "renaming back removes the other one again" '! accepted "!new-owner^2!" owner-password-1'
+
 start false
 check "turned off, the public login is refused" '! client mosquitto_pub "${PUBLIC[@]}" -t wesense/v2/wifi/nz/auk/board_1 -m x >/dev/null 2>&1'
 exit $fail

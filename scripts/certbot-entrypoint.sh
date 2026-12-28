@@ -82,12 +82,7 @@ copy_certs() {
         chmod 644 "${OUTPUT_DIR}/fullchain.pem"
         chmod 640 "${OUTPUT_DIR}/privkey.pem"
         echo "Certs copied to ${OUTPUT_DIR}/ (owner=${CERT_OWNER:-1000})"
-
-        # Reload EMQX if it's running (may fail on first start, that's OK)
-        if command -v docker >/dev/null 2>&1; then
-            docker exec wesense-emqx emqx ctl listeners restart 2>/dev/null && \
-                echo "EMQX listeners reloaded" || true
-        fi
+        # EMQX notices the changed files and uses them for new connections.
     fi
 }
 

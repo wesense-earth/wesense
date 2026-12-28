@@ -122,7 +122,7 @@ services:
     image: emqx/emqx:5.8.9
     container_name: wesense-emqx
     labels:
-      wesense.files: "cea311d86e1f"
+      wesense.files: "f7af87884654"
     profiles: ["hub", "guardian"]
     user: "0:0"
     depends_on:
@@ -182,7 +182,7 @@ services:
     image: python:3.13-slim
     container_name: wesense-claims
     labels:
-      wesense.files: "a60d7b4bdfb6"
+      wesense.files: "4c37cc8a125d"
     profiles: ["guardian"]
     depends_on:
       config-check:

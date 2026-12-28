@@ -102,7 +102,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.c.authorise(owner(KEY)[0], "subscribe", f"wesense/own/{oid}/+"), "allow")
         for name, action, topic in ((owner(OTHER)[0], "subscribe", f"wesense/own/{oid}/+"),
                                     (owner(KEY)[0], "subscribe", "wesense/own/+/+"),
-                                    (owner(KEY)[0], "publish", mine), (self.user, "subscribe", mine)):
+                                    (owner(OTHER)[0], "publish", mine), (self.user, "subscribe", mine)):
             self.assertEqual(self.c.authorise(name, action, topic), "deny", topic)
 
     def test_the_public_login_sends_readings_and_nothing_else(self):
@@ -135,6 +135,19 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.c.authenticate(self.user, self.password), "deny")
         self.c.approve(MAC)
         self.assertEqual(self.c.authenticate(self.user, self.password), "allow")
+
+    def test_an_owner_releases_their_own_board_for_the_next_one(self):
+        self.c.authenticate(self.user, self.password)
+        self.on_map.add(MAC)
+        release = f"wesense/own/{claims.owner_id(KEY)}/{MAC}/release"
+        for name in (owner(OTHER)[0], self.user):   # not a stranger, not the board itself
+            self.assertEqual(self.c.authorise(name, "publish", release), "deny", name)
+        self.assertEqual(self.c.boards(KEY), [MAC])
+        self.assertEqual(self.c.authorise(owner(KEY)[0], "publish", release), "allow")
+        self.assertEqual(self.c.boards(KEY), [])
+        self.assertEqual(self.c.authorise(owner(KEY)[0], "publish", release), "deny")   # no longer theirs
+        self.assertEqual(self.c.authenticate(*board(OTHER, MAC)), "allow")   # no operator needed
+        self.assertEqual(self.c.boards(OTHER), [MAC])
 
     def test_releasing_a_claim_lets_the_board_be_set_up_again(self):
         self.c.authenticate(self.user, self.password)

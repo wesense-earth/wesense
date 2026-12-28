@@ -94,6 +94,14 @@ check "a wrong password is refused" '! client mosquitto_pub -u "own-$(oid $KEY)-
 
 check "a connection with no login is refused" '! client mosquitto_pub -t $TOPIC -m x >/dev/null 2>&1'
 
+# An owner gives a board up, and the next owner needs nobody's approval.
+RELEASE=wesense/own/$(oid $KEY)/$OLD/release
+NEXT=(-u "own-$(oid $OTHER)-$OLD" -P "$(board_password $OTHER $OLD)")
+client mosquitto_pub "${STRANGER[@]}" -t $RELEASE -m x >/dev/null 2>&1
+check "a stranger cannot release a board" '! client mosquitto_pub "${NEXT[@]}" -t wesense/v2/wifi/nz/auk/$OLDDEV -m x >/dev/null 2>&1'
+client mosquitto_pub "${OWNER[@]}" -t $RELEASE -m x >/dev/null 2>&1
+check "its owner can, and the next owner takes it" 'client mosquitto_pub "${NEXT[@]}" -t wesense/v2/wifi/nz/auk/$OLDDEV -m x >/dev/null 2>&1'
+
 compose stop claims >/dev/null 2>&1   # first: stopping takes long enough to outlast the listener
 listen "$DIR/down" 15 'wesense/#' "${OPERATOR[@]}"
 sleep 4
